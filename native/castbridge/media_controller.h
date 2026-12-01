@@ -5,6 +5,7 @@
 #ifndef CAST_CASTBRIDGE_MEDIA_CONTROLLER_H_
 #define CAST_CASTBRIDGE_MEDIA_CONTROLLER_H_
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -13,6 +14,7 @@
 
 #include "cast/castbridge/media_receiver_client.h"
 #include "platform/api/task_runner.h"
+#include "platform/api/time.h"
 
 namespace castbridge {
 
@@ -22,7 +24,10 @@ class MediaController {
   using Completion = std::function<void(bool ok, const std::string& error)>;
   using StatusBroadcast = std::function<void(const MediaStatus&)>;
 
-  explicit MediaController(openscreen::TaskRunner& task_runner);
+  using NowFunction = std::function<openscreen::Clock::time_point()>;
+
+  explicit MediaController(openscreen::TaskRunner& task_runner,
+                           NowFunction now = &openscreen::Clock::now);
   ~MediaController();
 
   void set_on_status(StatusBroadcast cb) { on_status_ = std::move(cb); }
@@ -38,6 +43,10 @@ class MediaController {
   // shutdown.
   void ResetClient();
 
+  // The last status with its position brought to NOW. The receiver reports a
+  // position on a state change only and nothing polls it, so the raw sample can
+  // be minutes old; while PLAYING the time since the sample is added (at the
+  // reported rate, never past a known duration).
   MediaStatus Snapshot() const;
 
  private:
@@ -45,6 +54,8 @@ class MediaController {
   void OnStatusUpdate(const MediaStatus& status);
   void OnClosed(uint64_t epoch);
   void ScheduleReconnect(uint64_t epoch);
+  // Requires mutex_.
+  double EstimatedPositionLocked() const;
 
   openscreen::TaskRunner& task_runner_;
   StatusBroadcast on_status_;
@@ -55,6 +66,8 @@ class MediaController {
 
   mutable std::mutex mutex_;
   MediaStatus status_;
+  NowFunction now_;
+  openscreen::Clock::time_point sampled_at_{};
   uint64_t epoch_ = 0;
   int reconnect_attempt_ = 0;
   bool closing_ = false;

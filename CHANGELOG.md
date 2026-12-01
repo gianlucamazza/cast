@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versions follow semver.
 
 ## [Unreleased]
 
+### Fixed
+
+- Report the current media position, not the receiver's last sample. The receiver reports
+  a position on a state change only and nothing polls it, so `status` and the terminal
+  events could be minutes behind. The daemon now estimates from the sample while PLAYING
+  (at the reported `playbackRate`, never past a known duration), freezes the estimate on
+  control loss, and gives a terminal status without a position the place playback reached.
+
 ## [0.4.4] - 2026-11-14
 
 ### Fixed

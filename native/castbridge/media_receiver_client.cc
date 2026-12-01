@@ -268,6 +268,7 @@ void MediaReceiverClient::HandleMediaStatus(const Json::Value& payload) {
   }
   st.active = !(st.state == "IDLE" && !idle_reason.empty());
   st.position = s.get("currentTime", 0.0).asDouble();
+  st.playback_rate = s.get("playbackRate", 1.0).asDouble();
   const Json::Value& media = s["media"];
   st.duration = media.get("duration", 0.0).asDouble();
   st.title = media["metadata"].get("title", "").asString();

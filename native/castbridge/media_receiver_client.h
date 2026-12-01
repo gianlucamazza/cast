@@ -31,8 +31,11 @@ struct MediaStatus {
   bool active = false;
   std::string state;  // PLAYING | PAUSED | BUFFERING | IDLE
   std::string title;
+  // `position` is a SAMPLE: the receiver reports it on a state change only.
+  // MediaController::Snapshot() estimates the current position from it.
   double position = 0;
   double duration = 0;
+  double playback_rate = 1;
   int media_session_id = 0;
   // Track ids the receiver reports as active (MEDIA_STATUS.activeTrackIds). For
   // a side-loaded caption track (trackId 1) this is the receiver's

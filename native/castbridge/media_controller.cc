@@ -1,5 +1,6 @@
 #include "cast/castbridge/media_controller.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <utility>
@@ -9,8 +10,9 @@
 
 namespace castbridge {
 
-MediaController::MediaController(openscreen::TaskRunner& task_runner)
-    : task_runner_(task_runner) {}
+MediaController::MediaController(openscreen::TaskRunner& task_runner,
+                                 NowFunction now)
+    : task_runner_(task_runner), now_(std::move(now)) {}
 
 MediaController::~MediaController() = default;
 
@@ -136,6 +138,8 @@ void MediaController::OnClosed(uint64_t epoch) {
   if (retry) {
     {
       std::lock_guard<std::mutex> lock(mutex_);
+      // Freeze the estimate: control is lost, the clock no longer applies.
+      status_.position = EstimatedPositionLocked();
       status_.active = false;
       status_.state = "UNKNOWN";
       status_.end_reason = "disconnected";
@@ -206,13 +210,20 @@ void MediaController::OnStatusUpdate(const MediaStatus& status) {
     recovering_ = false;
   }
   bool was_active;
+  MediaStatus reported = status;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     was_active = status_.active;
-    status_ = status;
+    // A terminal status usually carries no position of its own (currentTime 0):
+    // report where playback was, not the last state change.
+    if (!status.active && status.position <= 0 && was_active) {
+      reported.position = EstimatedPositionLocked();
+    }
+    status_ = reported;
+    sampled_at_ = now_();
   }
   if (on_status_) {
-    on_status_(status);
+    on_status_(reported);
   }
   // Playback ended (IDLE/FINISHED) → announce the session change once.
   if (was_active && !status.active && on_change_) {
@@ -229,7 +240,22 @@ void MediaController::ResetClient() {
 
 MediaStatus MediaController::Snapshot() const {
   std::lock_guard<std::mutex> lock(mutex_);
-  return status_;
+  MediaStatus status = status_;
+  status.position = EstimatedPositionLocked();
+  return status;
+}
+
+double MediaController::EstimatedPositionLocked() const {
+  if (!status_.active || status_.state != "PLAYING") {
+    return status_.position;
+  }
+  const std::chrono::duration<double> elapsed = now_() - sampled_at_;
+  double position =
+      status_.position + std::max(0.0, elapsed.count()) * status_.playback_rate;
+  if (status_.duration > 0 && position > status_.duration) {
+    position = status_.duration;
+  }
+  return position;
 }
 
 }  // namespace castbridge
